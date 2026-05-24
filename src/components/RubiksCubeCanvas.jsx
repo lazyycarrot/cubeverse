@@ -1,113 +1,100 @@
-import { useRef, useState, useMemo, useCallback } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, MeshReflectorMaterial, Environment } from '@react-three/drei';
+import { useRef, useState, useMemo, useEffect } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { COLORS } from '../utils/cubeLogic';
+import { FACE_COLOR_HEX } from '../utils/cubeLogic';
 
-// Color map
-const COLOR_HEX = {
-  U: '#f8f8f8', // white
-  D: '#ffd700', // yellow
-  F: '#ee2200', // red
-  B: '#ff7700', // orange
-  L: '#00aa44', // green
-  R: '#1144ff', // blue
-  X: '#1a1a1a', // black (inner)
-};
+// ─────────────────────────────────────────────────────────────────────────────
+// MATERIAL FACTORY
+// ─────────────────────────────────────────────────────────────────────────────
 
-// Each cubie position and which stickers it has
-function getCubieStickers(x, y, z) {
-  const stickers = {};
-  if (y === 1) stickers.U = { face: 'U', dir: [0, 1, 0] };
-  if (y === -1) stickers.D = { face: 'D', dir: [0, -1, 0] };
-  if (z === 1) stickers.F = { face: 'F', dir: [0, 0, 1] };
-  if (z === -1) stickers.B = { face: 'B', dir: [0, 0, -1] };
-  if (x === -1) stickers.L = { face: 'L', dir: [-1, 0, 0] };
-  if (x === 1) stickers.R = { face: 'R', dir: [1, 0, 0] };
-  return stickers;
-}
+function makeMaterial(stickerID, stickerTextures) {
+  // stickerID is like "F:3", "B:7", "U:0" …
+  const texture = stickerTextures?.get(stickerID) ?? null;
 
-// Map cubie position to face sticker index
-function getStickerIndex(face, cx, cy, cz) {
-  // Returns 0-8 index on the face array
-  switch (face) {
-    case 'U': {
-      // top face: looking down, x goes right, z goes forward
-      const col = cx + 1; // 0,1,2
-      const row = 1 - cz; // 0,1,2 (z=1 -> row 2, z=-1 -> row 0)
-      return row * 3 + col;
-    }
-    case 'D': {
-      const col = cx + 1;
-      const row = cz + 1;
-      return row * 3 + col;
-    }
-    case 'F': {
-      const col = cx + 1;
-      const row = 1 - cy;
-      return row * 3 + col;
-    }
-    case 'B': {
-      const col = 1 - cx;
-      const row = 1 - cy;
-      return row * 3 + col;
-    }
-    case 'L': {
-      const col = cz + 1;
-      const row = 1 - cy;
-      return row * 3 + col;
-    }
-    case 'R': {
-      const col = 1 - cz;
-      const row = 1 - cy;
-      return row * 3 + col;
-    }
-    default: return 0;
+  if (texture) {
+    return new THREE.MeshStandardMaterial({
+      map: texture,
+      roughness: 0.18,
+      metalness: 0.04,
+    });
   }
+
+  // Solid colour fallback: derive face from stickerID prefix
+  const face  = stickerID.split(':')[0];
+  const color = FACE_COLOR_HEX[face] ?? '#111111';
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.1 });
 }
 
-// Single cubie mesh
-function Cubie({ position, stickers, cubeState }) {
-  const meshRef = useRef();
-  const [hovered, setHovered] = useState(false);
-  const [cx, cy, cz] = position;
+const BLACK_MAT = new THREE.MeshStandardMaterial({ color: '#111', roughness: 0.85, metalness: 0.15 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// CUBIE
+// cx,cy,cz  — current 3D grid position (-1,0,1 each)
+// cubeState — full cube state (each face is array of 9 stickerIDs)
+// stickerTextures — Map<stickerID, CanvasTexture>
+// ─────────────────────────────────────────────────────────────────────────────
+
+function Cubie({ cx, cy, cz, cubeState, stickerTextures }) {
+  const meshRef  = useRef();
+  const [hovered, setHovered] = useState(false);
+
+  // Build the 6 face materials.
+  // BoxGeometry face order: +x(R), -x(L), +y(U), -y(D), +z(F), -z(B)
   const materials = useMemo(() => {
-    // Six faces: +x, -x, +y, -y, +z, -z
-    const faceMap = [
-      cx === 1 ? 'R' : null,   // +x
+    // Which face of the *cube* does each box-side belong to?
+    const boxFaceToFace = [
+      cx ===  1 ? 'R' : null,  // +x
       cx === -1 ? 'L' : null,  // -x
-      cy === 1 ? 'U' : null,   // +y
+      cy ===  1 ? 'U' : null,  // +y
       cy === -1 ? 'D' : null,  // -y
-      cz === 1 ? 'F' : null,   // +z
+      cz ===  1 ? 'F' : null,  // +z
       cz === -1 ? 'B' : null,  // -z
     ];
 
-    return faceMap.map((face) => {
-      if (!face) {
-        return new THREE.MeshStandardMaterial({
-          color: '#111',
-          roughness: 0.8,
-          metalness: 0.2,
-        });
-      }
-      const idx = getStickerIndex(face, cx, cy, cz);
-      const colorKey = cubeState[face][idx];
-      const color = COLOR_HEX[colorKey] || '#111';
-      return new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.25,
-        metalness: 0.1,
-        envMapIntensity: 0.8,
-      });
-    });
-  }, [cubeState, cx, cy, cz]);
+    return boxFaceToFace.map(face => {
+      if (!face) return BLACK_MAT;
 
+      // The sticker currently sitting at this cubie's slot on `face`
+      // We need to find which slot index this cubie occupies on the face.
+      // Slot mapping by face:
+      //   looking directly at face from outside, left→right=col, top→bottom=row
+      //   F: col=cx+1, row=1-cy
+      //   B: col=1-cx, row=1-cy
+      //   U: col=cx+1, row=1-cz
+      //   D: col=cx+1, row=cz+1
+      //   L: col=cz+1, row=1-cy
+      //   R: col=1-cz, row=1-cy
+      let slotIdx;
+      switch (face) {
+        case 'F': slotIdx = (1 - cy) * 3 + (cx + 1); break;
+        case 'B': slotIdx = (1 - cy) * 3 + (1 - cx); break;
+        case 'U': slotIdx = (1 - cz) * 3 + (cx + 1); break;
+        case 'D': slotIdx = (cz + 1) * 3 + (cx + 1); break;
+        case 'L': slotIdx = (1 - cy) * 3 + (cz + 1); break;
+        case 'R': slotIdx = (1 - cy) * 3 + (1 - cz); break;
+        default:  slotIdx = 4;
+      }
+
+      // The stickerID stored at this slot in the current state
+      const stickerID = cubeState[face][slotIdx];
+
+      return makeMaterial(stickerID, stickerTextures);
+    });
+  }, [cubeState, stickerTextures, cx, cy, cz]);
+
+  // Dispose previous materials when they change
+  useEffect(() => {
+    return () => {
+      materials.forEach(m => { if (m !== BLACK_MAT) m.dispose(); });
+    };
+  }, [materials]);
+
+  // Hover scale
   useFrame(() => {
-    if (meshRef.current) {
-      const s = hovered ? 1.08 : 1.0;
-      meshRef.current.scale.lerp(new THREE.Vector3(s, s, s), 0.15);
-    }
+    if (!meshRef.current) return;
+    const t = hovered ? 1.07 : 1.0;
+    meshRef.current.scale.lerp(new THREE.Vector3(t, t, t), 0.14);
   });
 
   return (
@@ -125,116 +112,93 @@ function Cubie({ position, stickers, cubeState }) {
   );
 }
 
-// The full 3x3 cube group
-function RubiksCube({ cubeState }) {
-  const groupRef = useRef();
-  const positions = useMemo(() => {
-    const pos = [];
-    for (let x = -1; x <= 1; x++)
-      for (let y = -1; y <= 1; y++)
-        for (let z = -1; z <= 1; z++)
-          pos.push([x, y, z]);
-    return pos;
-  }, []);
+// ─────────────────────────────────────────────────────────────────────────────
+// FULL CUBE — 27 cubies
+// ─────────────────────────────────────────────────────────────────────────────
 
-  useFrame((_, delta) => {
-    if (groupRef.current) {
-      // Gentle idle rotation when not interacting
-    }
-  });
+const ALL_POSITIONS = [];
+for (let x = -1; x <= 1; x++)
+  for (let y = -1; y <= 1; y++)
+    for (let z = -1; z <= 1; z++)
+      ALL_POSITIONS.push([x, y, z]);
 
+function RubiksCube({ cubeState, stickerTextures }) {
   return (
-    <group ref={groupRef}>
-      {positions.map(([x, y, z]) => (
+    <group>
+      {ALL_POSITIONS.map(([x, y, z]) => (
         <Cubie
           key={`${x},${y},${z}`}
-          position={[x, y, z]}
-          stickers={getCubieStickers(x, y, z)}
+          cx={x} cy={y} cz={z}
           cubeState={cubeState}
+          stickerTextures={stickerTextures}
         />
       ))}
     </group>
   );
 }
 
-// Floating ring decoration
+// ─────────────────────────────────────────────────────────────────────────────
+// DECORATIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
 function FloatingRing({ radius, color, speed, tilt }) {
   const ref = useRef();
   useFrame(({ clock }) => {
-    if (ref.current) {
-      ref.current.rotation.z = clock.getElapsedTime() * speed;
-      ref.current.rotation.x = tilt + Math.sin(clock.getElapsedTime() * 0.5) * 0.1;
-    }
+    if (!ref.current) return;
+    ref.current.rotation.z = clock.getElapsedTime() * speed;
+    ref.current.rotation.x = tilt + Math.sin(clock.getElapsedTime() * 0.5) * 0.1;
   });
   return (
-    <mesh ref={ref} rotation={[tilt, 0, 0]}>
+    <mesh ref={ref}>
       <torusGeometry args={[radius, 0.015, 16, 100]} />
-      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} transparent opacity={0.35} />
+      <meshStandardMaterial color={color} emissive={color} emissiveIntensity={0.4} transparent opacity={0.32} />
     </mesh>
   );
 }
 
-// Scene content
-function Scene({ cubeState }) {
+// ─────────────────────────────────────────────────────────────────────────────
+// SCENE
+// ─────────────────────────────────────────────────────────────────────────────
+
+function Scene({ cubeState, stickerTextures }) {
   return (
     <>
-      {/* Lighting */}
-      <ambientLight intensity={0.7} />
-      <directionalLight position={[5, 8, 5]} intensity={1.2} castShadow />
-      <directionalLight position={[-5, -3, -5]} intensity={0.4} color="#ffaacc" />
-      <pointLight position={[0, 5, 0]} intensity={0.8} color="#fff5e0" />
-      <pointLight position={[4, -2, 4]} intensity={0.6} color="#ff9a3c" />
-      <pointLight position={[-4, 2, -4]} intensity={0.5} color="#ff6eb4" />
+      <ambientLight intensity={0.75} />
+      <directionalLight position={[5, 8, 5]}   intensity={1.2} castShadow />
+      <directionalLight position={[-5,-3,-5]}   intensity={0.4} color="#ffaacc" />
+      <pointLight      position={[0, 5, 0]}     intensity={0.8} color="#fff5e0" />
+      <pointLight      position={[4,-2, 4]}     intensity={0.6} color="#ff9a3c" />
+      <pointLight      position={[-4, 2,-4]}    intensity={0.5} color="#ff6eb4" />
 
-      {/* Decorative rings */}
-      <FloatingRing radius={3.5} color="#ff6eb4" speed={0.3} tilt={0.8} />
+      <FloatingRing radius={3.5} color="#ff6eb4" speed={0.3}  tilt={0.8}  />
       <FloatingRing radius={4.2} color="#ffd166" speed={-0.2} tilt={-0.5} />
-      <FloatingRing radius={2.8} color="#ff9a3c" speed={0.4} tilt={1.2} />
+      <FloatingRing radius={2.8} color="#ff9a3c" speed={0.4}  tilt={1.2}  />
 
-      {/* The cube */}
-      <RubiksCube cubeState={cubeState} />
+      <RubiksCube cubeState={cubeState} stickerTextures={stickerTextures} />
 
-      {/* Reflective surface */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -2.2, 0]} receiveShadow>
-        <planeGeometry args={[20, 20]} />
-        <meshStandardMaterial
-          color="#ff9a3c"
-          transparent
-          opacity={0.05}
-          roughness={0.1}
-          metalness={0.5}
-        />
-      </mesh>
-
-      {/* Orbit controls */}
       <OrbitControls
-        enableZoom={true}
-        enablePan={false}
-        minDistance={4}
-        maxDistance={12}
-        autoRotate={false}
-        rotateSpeed={0.8}
-        dampingFactor={0.08}
-        enableDamping
+        enableZoom enablePan={false}
+        minDistance={4} maxDistance={12}
+        rotateSpeed={0.8} dampingFactor={0.08} enableDamping
       />
     </>
   );
 }
 
-export default function RubiksCubeCanvas({ cubeState }) {
+// ─────────────────────────────────────────────────────────────────────────────
+// EXPORT
+// ─────────────────────────────────────────────────────────────────────────────
+
+export default function RubiksCubeCanvas({ cubeState, stickerTextures }) {
   return (
     <div className="canvas-container" style={{ width: '100%', height: '100%' }}>
       <Canvas
         shadows
         camera={{ position: [4.5, 3.5, 4.5], fov: 45 }}
-        gl={{
-          antialias: true,
-          alpha: true,
-          powerPreference: 'high-performance',
-        }}
+        gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
         style={{ background: 'transparent' }}
       >
-        <Scene cubeState={cubeState} />
+        <Scene cubeState={cubeState} stickerTextures={stickerTextures} />
       </Canvas>
     </div>
   );

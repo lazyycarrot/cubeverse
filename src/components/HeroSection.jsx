@@ -37,7 +37,7 @@ export default function HeroSection() {
         }}
       >
         <span style={{ fontSize: '16px' }}>✦</span>
-        LOOK WHAT I MADE RITIK
+        LOOK WHAT I MADE RITIK HIHI
         <span style={{ fontSize: '16px' }}>✦</span>
       </motion.div>
 

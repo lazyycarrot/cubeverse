@@ -1,15 +1,87 @@
 import { motion } from 'framer-motion';
 
-const MOVES = ['U', "U'", 'F', "F'", 'R', "R'", 'L', "L'", 'D', "D'", 'B', "B'"];
+// Face definitions: human label, color, CW move, CCW move
+const FACES = [
+  { id: 'U', label: 'Top',    color: '#f0f0f0', bg: 'rgba(255,255,255,0.18)', cw: 'U',  ccw: "U'" },
+  { id: 'D', label: 'Bottom', color: '#ffd700', bg: 'rgba(255,215,0,0.20)',   cw: 'D',  ccw: "D'" },
+  { id: 'F', label: 'Front',  color: '#ee2200', bg: 'rgba(238,34,0,0.20)',    cw: 'F',  ccw: "F'" },
+  { id: 'B', label: 'Back',   color: '#ff7700', bg: 'rgba(255,119,0,0.20)',   cw: 'B',  ccw: "B'" },
+  { id: 'L', label: 'Left',   color: '#00cc55', bg: 'rgba(0,204,85,0.20)',    cw: 'L',  ccw: "L'" },
+  { id: 'R', label: 'Right',  color: '#1144ff', bg: 'rgba(17,68,255,0.20)',   cw: 'R',  ccw: "R'" },
+];
 
-const MOVE_COLORS = {
-  'U': '#f8f8f8', "U'": '#f8f8f8',
-  'F': '#ee2200', "F'": '#ee2200',
-  'R': '#1144ff', "R'": '#1144ff',
-  'L': '#00aa44', "L'": '#00aa44',
-  'D': '#ffd700', "D'": '#ffd700',
-  'B': '#ff7700', "B'": '#ff7700',
-};
+function FaceControl({ face, onMove, disabled }) {
+  return (
+    <div style={{
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      padding: '8px 12px',
+      borderRadius: '14px',
+      background: face.bg,
+      border: `1px solid ${face.color}40`,
+    }}>
+      {/* Color dot + label */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '7px', flex: 1, minWidth: 0 }}>
+        <div style={{
+          width: 12, height: 12, borderRadius: 3,
+          background: face.color,
+          flexShrink: 0,
+          boxShadow: `0 0 8px ${face.color}88`,
+        }} />
+        <span style={{
+          fontFamily: 'Syne, sans-serif',
+          fontSize: '12px',
+          fontWeight: 700,
+          color: 'rgba(255,255,255,0.9)',
+          whiteSpace: 'nowrap',
+        }}>{face.label}</span>
+      </div>
+
+      {/* CCW button */}
+      <motion.button
+        className="btn-glass"
+        onClick={() => onMove(face.ccw)}
+        disabled={disabled}
+        whileTap={{ scale: 0.88 }}
+        whileHover={{ scale: 1.1 }}
+        title={`Rotate ${face.label} face counter-clockwise`}
+        style={{
+          width: 36, height: 36,
+          borderRadius: '10px',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: '18px',
+          padding: 0,
+          borderColor: face.color + '50',
+          flexShrink: 0,
+        }}
+      >
+        ↺
+      </motion.button>
+
+      {/* CW button */}
+      <motion.button
+        className="btn-glass"
+        onClick={() => onMove(face.cw)}
+        disabled={disabled}
+        whileTap={{ scale: 0.88 }}
+        whileHover={{ scale: 1.1 }}
+        title={`Rotate ${face.label} face clockwise`}
+        style={{
+          width: 36, height: 36,
+          borderRadius: '10px',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: '18px',
+          padding: 0,
+          borderColor: face.color + '50',
+          flexShrink: 0,
+        }}
+      >
+        ↻
+      </motion.button>
+    </div>
+  );
+}
 
 export default function ControlsPanel({
   onScramble, onSolve, onReset, onMove,
@@ -24,11 +96,11 @@ export default function ControlsPanel({
 
   const container = {
     hidden: { opacity: 0 },
-    show: { opacity: 1, transition: { staggerChildren: 0.06 } }
+    show: { opacity: 1, transition: { staggerChildren: 0.05 } }
   };
   const item = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 300, damping: 20 } }
+    hidden: { opacity: 0, y: 16 },
+    show: { opacity: 1, y: 0, transition: { type: 'spring', stiffness: 300, damping: 22 } }
   };
 
   return (
@@ -36,115 +108,72 @@ export default function ControlsPanel({
       variants={container}
       initial="hidden"
       animate="show"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '16px',
-        width: '100%',
-        maxWidth: '480px',
-        margin: '0 auto',
-      }}
+      style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}
     >
-      {/* Stats */}
+      {/* Stats bar */}
       <motion.div variants={item} className="glass" style={{
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr 1fr',
-        gap: '1px',
-        overflow: 'hidden',
-        padding: '0',
+        display: 'grid', gridTemplateColumns: '1fr 1fr 1fr',
+        overflow: 'hidden', padding: 0,
       }}>
         {[
           { label: 'MOVES', value: moveCount },
-          { label: 'TIME', value: formatTime(elapsedTime) },
-          { label: 'STATUS', value: isSolved ? '✓ SOLVED' : 'SCRAMBLED' },
+          { label: 'TIME',  value: formatTime(elapsedTime) },
+          { label: 'STATUS', value: isSolved ? '✓ SOLVED' : 'PLAYING' },
         ].map((s, i) => (
           <div key={i} style={{
-            padding: '14px 16px',
-            textAlign: 'center',
+            padding: '12px 10px', textAlign: 'center',
             background: i === 2 && isSolved ? 'rgba(0,200,100,0.15)' : 'transparent',
           }}>
-            <div style={{
-              fontFamily: 'Syne, sans-serif',
-              fontSize: '10px',
-              fontWeight: 700,
-              letterSpacing: '2px',
-              color: 'rgba(255,255,255,0.5)',
-              marginBottom: '4px',
-            }}>{s.label}</div>
-            <div style={{
-              fontFamily: 'Syne, sans-serif',
-              fontSize: '18px',
-              fontWeight: 800,
-              color: i === 2 && isSolved ? '#4dff91' : 'white',
-            }}>{s.value}</div>
+            <div style={{ fontFamily: 'Syne, sans-serif', fontSize: '9px', fontWeight: 700,
+              letterSpacing: '2px', color: 'rgba(255,255,255,0.45)', marginBottom: '3px' }}>
+              {s.label}
+            </div>
+            <div style={{ fontFamily: 'Syne, sans-serif', fontSize: '16px', fontWeight: 800,
+              color: i === 2 && isSolved ? '#4dff91' : 'white' }}>
+              {s.value}
+            </div>
           </div>
         ))}
       </motion.div>
 
       {/* Main action buttons */}
-      <motion.div variants={item} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+      <motion.div variants={item} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
         {[
-          { label: '🎲 Scramble', action: onScramble, accent: '#ff6eb4' },
-          { label: '✨ Solve', action: onSolve, accent: '#ffd166' },
-          { label: '↺ Reset', action: onReset, accent: '#ff9a3c' },
-          { label: neonMode ? '☀ Normal' : '⚡ Neon', action: onToggleNeon, accent: '#a78bfa' },
+          { label: '🎲 Scramble', action: onScramble, accent: '#ff6eb4', busy: true },
+          { label: '✨ Auto-Solve', action: onSolve,   accent: '#ffd166', busy: true },
+          { label: '↺ Reset',     action: onReset,    accent: '#ff9a3c', busy: false },
+          { label: neonMode ? '☀ Normal' : '⚡ Neon', action: onToggleNeon, accent: '#a78bfa', busy: false },
         ].map((btn, i) => (
           <motion.button
             key={i}
             className="btn-glass"
             onClick={btn.action}
-            disabled={isAnimating && (btn.label.includes('Solve') || btn.label.includes('Scramble'))}
+            disabled={isAnimating && btn.busy}
             whileTap={{ scale: 0.95 }}
             style={{
-              padding: '12px 8px',
+              padding: '11px 8px',
               borderRadius: '14px',
               fontSize: '13px',
-              opacity: isAnimating && (btn.label.includes('Solve') || btn.label.includes('Scramble')) ? 0.5 : 1,
-              borderColor: btn.accent + '60',
-              boxShadow: `0 0 20px ${btn.accent}20`,
+              opacity: isAnimating && btn.busy ? 0.45 : 1,
+              borderColor: btn.accent + '55',
+              boxShadow: `0 0 18px ${btn.accent}18`,
             }}
-          >
-            {btn.label}
-          </motion.button>
+          >{btn.label}</motion.button>
         ))}
       </motion.div>
 
-      {/* Manual move buttons */}
+      {/* Face rotation controls */}
       <motion.div variants={item}>
         <div style={{
-          fontFamily: 'Syne, sans-serif',
-          fontSize: '10px',
-          fontWeight: 700,
-          letterSpacing: '2px',
-          color: 'rgba(255,255,255,0.4)',
-          marginBottom: '10px',
-          textAlign: 'center',
-        }}>MANUAL MOVES</div>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(6, 1fr)',
-          gap: '6px',
+          fontFamily: 'Syne, sans-serif', fontSize: '9px', fontWeight: 700,
+          letterSpacing: '2px', color: 'rgba(255,255,255,0.38)',
+          marginBottom: '8px', textAlign: 'center',
         }}>
-          {MOVES.map((move) => (
-            <motion.button
-              key={move}
-              className="btn-glass"
-              onClick={() => onMove(move)}
-              disabled={isAnimating}
-              whileTap={{ scale: 0.88 }}
-              whileHover={{ scale: 1.08 }}
-              style={{
-                padding: '8px 4px',
-                borderRadius: '10px',
-                fontSize: '12px',
-                fontWeight: 700,
-                borderColor: MOVE_COLORS[move] + '50',
-                color: MOVE_COLORS[move],
-                textShadow: `0 0 10px ${MOVE_COLORS[move]}80`,
-              }}
-            >
-              {move}
-            </motion.button>
+          ROTATE A FACE &nbsp;·&nbsp; ↺ counter-clockwise &nbsp;·&nbsp; ↻ clockwise
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          {FACES.map(face => (
+            <FaceControl key={face.id} face={face} onMove={onMove} disabled={isAnimating} />
           ))}
         </div>
       </motion.div>
